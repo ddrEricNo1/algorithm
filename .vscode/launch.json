@@ -3,6 +3,13 @@
   "configurations": [
     {
       "type": "java",
+      "name": "test",
+      "request": "launch",
+      "mainClass": "test",
+      "projectName": "algorithm_d90dcb17"
+    },
+    {
+      "type": "java",
       "name": "bitmap",
       "request": "launch",
       "mainClass": "位运算.bitmap",

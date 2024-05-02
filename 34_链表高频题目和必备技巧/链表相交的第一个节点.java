@@ -31,6 +31,8 @@ public class 链表相交的第一个节点 {
         a = (diff > 0) ? h1 : h2;
         b = (a == h1) ? h2 : h1;
 
+        diff = Math.abs(diff);
+
         while (diff != 0) {
             a = a.next;
             diff--;
