@@ -1,47 +1,81 @@
 {
-  "version": "0.2.0",
-  "configurations": [
-    {
-      "type": "java",
-      "name": "test",
-      "request": "launch",
-      "mainClass": "test",
-      "projectName": "algorithm_d90dcb17"
-    },
-    {
-      "type": "java",
-      "name": "bitmap",
-      "request": "launch",
-      "mainClass": "位运算.bitmap",
-      "projectName": "algorithm_96108635"
-    },
-    {
-      "type": "java",
-      "name": "异或运算",
-      "request": "launch",
-      "mainClass": "位运算.异或运算",
-      "projectName": "algorithm_24e998c"
-    },
-    {
-      "type": "java",
-      "name": "ch1_排序总结",
-      "request": "launch",
-      "mainClass": "ch1_排序总结",
-      "projectName": "algorithm_24e998c"
-    },
-    {
-      "type": "java",
-      "name": "HashSetAndHashMap",
-      "request": "launch",
-      "mainClass": "哈希表有序表和比较器用法.HashSetAndHashMap",
-      "projectName": "algorithm_24e998c"
-    },
-    {
-      "type": "java",
-      "name": "归并排序",
-      "request": "launch",
-      "mainClass": "归并排序",
-      "projectName": "algorithm_24e998c"
-    }
-  ]
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "test",
+            "request": "launch",
+            "mainClass": "test",
+            "projectName": "algorithm_d90dcb17"
+        },
+        {
+            "type": "java",
+            "name": "bitmap",
+            "request": "launch",
+            "mainClass": "位运算.bitmap",
+            "projectName": "algorithm_96108635"
+        },
+        {
+            "type": "java",
+            "name": "异或运算",
+            "request": "launch",
+            "mainClass": "位运算.异或运算",
+            "projectName": "algorithm_24e998c"
+        },
+        {
+            "type": "java",
+            "name": "ch1_排序总结",
+            "request": "launch",
+            "mainClass": "ch1_排序总结",
+            "projectName": "algorithm_24e998c"
+        },
+        {
+            "type": "java",
+            "name": "HashSetAndHashMap",
+            "request": "launch",
+            "mainClass": "哈希表有序表和比较器用法.HashSetAndHashMap",
+            "projectName": "algorithm_24e998c"
+        },
+        {
+            "type": "java",
+            "name": "归并排序",
+            "request": "launch",
+            "mainClass": "归并排序",
+            "projectName": "algorithm_24e998c"
+        },
+        {
+            "name": "C/C++ Runner: Debug Session",
+            "type": "lldb",
+            "request": "launch",
+            "args": [],
+            "cwd": "/Users/eric/Desktop/Fighting/algorithm/00-刷题",
+            "program": "/Users/eric/Desktop/Fighting/algorithm/00-刷题/build/Debug/outDebug"
+        },
+        {
+            "name": "C/C++: g++ 生成和调试活动文件",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${fileDirname}/${fileBasenameNoExtension}",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${fileDirname}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "lldb",
+            "preLaunchTask": "C/C++: g++ 生成活动文件"
+        },
+        {
+            "name": "C/C++: g++-13 生成和调试活动文件",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${fileDirname}/${fileBasenameNoExtension}",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${fileDirname}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "lldb",
+            "preLaunchTask": "C/C++: g++-13 生成活动文件"
+        }
+    ]
 }
