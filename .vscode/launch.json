@@ -3,6 +3,13 @@
     "configurations": [
         {
             "type": "java",
+            "name": "GetMedian",
+            "request": "launch",
+            "mainClass": "GetMedian",
+            "projectName": "algorithm_94d54f7e"
+        },
+        {
+            "type": "java",
             "name": "test",
             "request": "launch",
             "mainClass": "test",
