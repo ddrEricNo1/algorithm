@@ -1,0 +1,872 @@
+\documentclass[UTF8,11pt,fontset=fandol]{ctexart}
+
+\usepackage[a4paper,top=1.85cm,bottom=2.0cm,left=1.95cm,right=1.95cm,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{booktabs,array,longtable,tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{algorithmicx}
+\usepackage{algpseudocode}
+\usepackage{microtype}
+\usepackage{caption}
+
+\definecolor{Navy}{HTML}{17365D}
+\definecolor{Blue}{HTML}{285F9E}
+\definecolor{Teal}{HTML}{087F8C}
+\definecolor{Green}{HTML}{2F6B4F}
+\definecolor{Orange}{HTML}{C96A1B}
+\definecolor{Red}{HTML}{A52A2A}
+\definecolor{LightBlue}{HTML}{EEF5FC}
+\definecolor{LightTeal}{HTML}{EDF9F8}
+\definecolor{LightOrange}{HTML}{FFF6E8}
+\definecolor{LightRed}{HTML}{FFF1F1}
+\definecolor{LightGray}{HTML}{F5F6F8}
+\definecolor{DarkGray}{HTML}{4A4A4A}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=Navy,
+  citecolor=Green,
+  urlcolor=Blue,
+  pdftitle={PRISM 最终推荐伪代码与 PBLoRA 形式化定义},
+  pdfauthor={Technical Note}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small PRISM 最终推荐算法}
+\fancyhead[R]{\small PBLoRA 与跨偏好校正}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.32em}
+\setlist[itemize]{leftmargin=2.1em,itemsep=0.18em,topsep=0.25em}
+\setlist[enumerate]{leftmargin=2.25em,itemsep=0.2em,topsep=0.25em}
+\allowdisplaybreaks[3]
+\algrenewcommand\algorithmicindent{1.25em}
+
+\ctexset{
+  section={format=\Large\bfseries\color{Navy},beforeskip=13pt,afterskip=7pt},
+  subsection={format=\large\bfseries\color{Blue},beforeskip=9pt,afterskip=4pt},
+  subsubsection={format=\normalsize\bfseries\color{Teal}}
+}
+
+\DeclareMathOperator{\KL}{D_{\mathrm{KL}}}
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator{\Cov}{Cov}
+\DeclareMathOperator{\tr}{tr}
+\DeclareMathOperator{\rank}{rank}
+\DeclareMathOperator{\ESS}{ESS}
+\DeclareMathOperator{\clip}{clip}
+\DeclareMathOperator{\mat}{mat}
+\DeclareMathOperator{\vecop}{vec}
+\DeclareMathOperator{\stopgrad}{stopgrad}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\one}{\mathbf 1}
+\newcommand{\lam}{\boldsymbol{\lambda}}
+\newcommand{\lamzero}{\boldsymbol{\lambda}_0}
+\newcommand{\del}{\boldsymbol{\delta}}
+\newcommand{\zz}{\mathbf z}
+\newcommand{\rr}{\boldsymbol r}
+\newcommand{\rtilde}{\widetilde{\boldsymbol r}}
+\newcommand{\vtheta}{\boldsymbol{\vartheta}}
+\newcommand{\phold}{\phi^{-}}
+\newcommand{\norm}[1]{\left\lVert #1\right\rVert}
+
+\newtcolorbox{resultbox}[1][]{
+  enhanced,breakable,colback=LightBlue,colframe=Blue,boxrule=0.8pt,
+  arc=2mm,left=1.8mm,right=1.8mm,top=1.3mm,bottom=1.3mm,
+  title={#1},fonttitle=\bfseries
+}
+\newtcolorbox{warningbox}[1][]{
+  enhanced,breakable,colback=LightRed,colframe=Red,boxrule=0.8pt,
+  arc=2mm,left=1.8mm,right=1.8mm,top=1.3mm,bottom=1.3mm,
+  title={#1},fonttitle=\bfseries
+}
+\newtcolorbox{notebox}[1][]{
+  enhanced,breakable,colback=LightGray,colframe=DarkGray,boxrule=0.6pt,
+  arc=2mm,left=1.8mm,right=1.8mm,top=1.3mm,bottom=1.3mm,
+  title={#1},fonttitle=\bfseries
+}
+\newtcolorbox{algorithmbox}[1][]{
+  enhanced,breakable,colback=white,colframe=Navy,boxrule=0.9pt,
+  arc=1.5mm,left=1.4mm,right=1.4mm,top=1.4mm,bottom=1.4mm,
+  title={#1},fonttitle=\bfseries\large
+}
+
+\title{\bfseries\LARGE PRISM 最终推荐伪代码与 PBLoRA 形式化定义\\[0.45em]
+\Large 与局部偏好扰动及跨偏好 Importance Sampling 理论一致的算法规范}
+\author{技术说明稿}
+\date{2026 年 7 月}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+本文给出 PRISM 的一套完整、形式化且与局部偏好扰动理论一致的算法描述。文中严格区分共享 PBLoRA 参数、给定偏好后产生的有效模型权重以及相应策略，并将训练中的概率比拆分为 cross-preference importance ratio 与 within-preference PPO update ratio。共享 rollout 由旧模型在 anchor preference 下生成；对每个局部偏好，先利用固定旧参数下的 cross-preference ratio 完成换测度，再利用标准 PPO ratio 描述模型参数更新。两者乘积等于当前目标策略相对于真实行为策略的完整概率比。为使伪代码与单样本 importance-sampling 及偏好线性响应理论一致，主要版本使用固定 reward calibration 和 importance-weighted leave-one-out baseline，而不采用随 rollout group 和 preference 改变的双重标准差归一化。
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{核心设计与符号分层}
+
+\begin{resultbox}[最终应表达的算法对象]
+PRISM 学习的是一个 preference-to-policy map：
+\[
+\boxed{
+\lam\longmapsto\vtheta_\phi(\lam)\longmapsto\pi_{\vtheta_\phi(\lam)}
+}
+\]
+而不是训练一个与偏好无关的单一策略。每轮训练的核心流程为：
+\[
+\boxed{
+\text{anchor shared rollout}
+\rightarrow
+\text{cross-preference correction}
+\rightarrow
+\text{preference-specific PPO/GRPO update}
+\rightarrow
+\text{update shared PBLoRA map }\phi.
+}
+\]
+\end{resultbox}
+
+需要严格区分三个对象：
+\begin{enumerate}
+  \item 冻结的基础模型权重 \(\vtheta_b\)；
+  \item 可训练的共享 PBLoRA 参数 \(\phi\)；
+  \item 给定偏好 \(\lam\) 后由 PBLoRA 生成的有效权重 \(\vtheta_\phi(\lam)\)。
+\end{enumerate}
+真正执行 forward pass 的策略记为
+\[
+\pi_{\phi,\lam}(\cdot\mid q)
+:=
+\pi_{\vtheta_\phi(\lam)}(\cdot\mid q).
+\]
+
+\section{Preference 空间与局部扰动}
+
+有 \(m\) 个目标，偏好属于 simplex：
+\[
+\Delta^{m-1}
+=
+\left\{\lam\in\R^m:\lam\succeq0,\ \one^\top\lam=1\right\}.
+\]
+取 interior anchor preference
+\[
+\lamzero\in\operatorname{int}\Delta^{m-1}.
+\]
+其线性切空间为
+\[
+T_{\lamzero}\Delta^{m-1}
+=
+\left\{\del\in\R^m:\one^\top\del=0\right\}.
+\]
+选取正交基
+\[
+U\in\R^{m\times(m-1)},
+\qquad U^\top U=I,
+\qquad U^\top\one=0.
+\]
+任意局部扰动可表示为 \(\del=U\zz\)。令
+\[
+\zz\sim p_z,
+\qquad
+\E[\zz]=0,
+\qquad
+\Sigma_z:=\E[\zz\zz^\top]\succ0,
+\]
+并构造局部偏好
+\[
+\boxed{\lam_\rho(\zz)=\lamzero+\rho U\zz.}
+\]
+
+若 \(K\) 为偶数，推荐使用 antithetic sampling：
+\[
+\zz^{(k+K/2)}=-\zz^{(k)},
+\qquad k=1,\ldots,K/2,
+\]
+从而有限 preference batch 中也满足
+\[
+\frac1K\sum_{k=1}^K\zz^{(k)}=0.
+\]
+
+\begin{warningbox}[不推荐逐样本 simplex projection]
+在主要理论版本中，不建议直接使用
+\[
+\Pi_{\Delta^{m-1}}\bigl(\lamzero+\rho U\zz\bigr),
+\]
+因为非线性 projection 可能破坏中心性、antithetic symmetry 和局部光滑结构，并可能把多个扰动投影到同一个边界点。推荐使用 interior anchor、足够小的统一 \(\rho\)、成对 rejection sampling，或对一对 \((\zz,-\zz)\) 使用相同缩放系数。
+\end{warningbox}
+
+\section{PBLoRA 的形式化定义}
+
+\subsection{单个适配层}
+
+设第 \(\ell\) 个线性层的 frozen base weight 为
+\[
+\overline W_\ell
+\in
+\R^{d_{\ell,\mathrm{out}}\times d_{\ell,\mathrm{in}}}.
+\]
+推荐使用 centered PBLoRA：
+\[
+\boxed{
+W_\ell(\lam;\phi)
+=
+\overline W_\ell
++s_\ell\Delta W_\ell(\lam;\phi),
+}
+\]
+其中
+\[
+\boxed{
+\Delta W_\ell(\lam;\phi)
+=
+B_{\ell,c}C_\ell A_{\ell,c}
++
+B_{\ell,p}M_\ell(\lam;\psi_\ell)A_{\ell,p}.
+}
+\]
+第一项是 preference-independent correction branch；第二项是 preference-dependent branch。
+
+定义 centered preference coordinate：
+\[
+\boxed{
+\xi(\lam)=U^\top(\lam-\lamzero)\in\R^{m-1}.
+}
+\]
+令
+\[
+P_\ell\in\R^{(m-1)\times r_p^2},
+\]
+并定义 preference-specific bilinear middle matrix：
+\[
+\boxed{
+M_\ell(\lam;\psi_\ell)
+=
+\mat_{r_p\times r_p}\left(P_\ell^\top\xi(\lam)\right).
+}
+\]
+于是
+\[
+M_\ell(\lamzero;\psi_\ell)=0.
+\]
+
+各参数维度为：
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+符号 & 维度 & 作用\\
+\midrule
+\(A_{\ell,c}\) & \(r_c\times d_{\ell,\mathrm{in}}\) & correction 下投影\\
+\(C_\ell\) & \(r_c\times r_c\) & correction bilinear matrix\\
+\(B_{\ell,c}\) & \(d_{\ell,\mathrm{out}}\times r_c\) & correction 上投影\\[0.2em]
+\(A_{\ell,p}\) & \(r_p\times d_{\ell,\mathrm{in}}\) & preference branch 下投影\\
+\(P_\ell\) & \((m-1)\times r_p^2\) & preference-to-matrix generator\\
+\(M_\ell(\lam)\) & \(r_p\times r_p\) & preference-specific middle matrix\\
+\(B_{\ell,p}\) & \(d_{\ell,\mathrm{out}}\times r_p\) & preference branch 上投影\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+所有可训练参数为
+\[
+\boxed{
+\phi
+=
+\left\{
+A_{\ell,c},B_{\ell,c},C_\ell,
+A_{\ell,p},B_{\ell,p},P_\ell
+\right\}_{\ell\in\mathcal L}.
+}
+\]
+基础权重 \(\{\overline W_\ell\}\) 保持冻结。
+
+\subsection{完整 preference-to-weight map}
+
+将所有层组合起来：
+\[
+\boxed{
+\vtheta_\phi(\lam)
+=
+h_\phi(\lam)
+=
+\vecop\left(
+\{W_\ell(\lam;\phi)\}_{\ell\in\mathcal L},
+\{\overline W_\ell\}_{\ell\notin\mathcal L}
+\right).
+}
+\]
+在 anchor 处，
+\[
+W_\ell(\lamzero;\phi)
+=
+\overline W_\ell
++s_\ell B_{\ell,c}C_\ell A_{\ell,c}.
+\]
+因此 correction branch 可用于修正经验 anchor。若要求严格保持 anchor，则令
+\[
+B_{\ell,c}C_\ell A_{\ell,c}=0
+\]
+或冻结该分支，从而 \(\vtheta_\phi(\lamzero)=\vtheta_b\)。
+
+\subsection{与 PARM 风格仿射形式的关系}
+
+PARM 风格的 raw affine middle matrix可写为
+\[
+M_\ell^{\mathrm{raw}}(\lam)=\mat(P_\ell^\top\lam).
+\]
+由于
+\[
+P_\ell^\top\lam
+=P_\ell^\top\lamzero+P_\ell^\top(\lam-\lamzero),
+\]
+其第一项可吸收到 correction branch，第二项正是 centered preference response。因此 centered PBLoRA 不损失局部仿射表达能力，却能够明确区分
+\[
+\boxed{
+\text{anchor correction}
++
+\text{preference-dependent variation}.
+}
+\]
+
+\subsection{Preference-to-weight directional derivative}
+
+对任意 \(\del\in T_{\lamzero}\Delta^{m-1}\)，有
+\[
+\boxed{
+D_\lam W_\ell(\lamzero;\phi)[\del]
+=
+s_\ell B_{\ell,p}
+\mat\left(P_\ell^\top U^\top\del\right)
+A_{\ell,p}.
+}
+\]
+所以 PBLoRA 显式参数化了从 preference tangent space 到 model-weight tangent space 的线性算子
+\[
+\del\longmapsto D_\lam\vtheta_\phi(\lamzero)[\del].
+\]
+
+\section{Population objective}
+
+固定有效模型权重 \(\vtheta\) 和偏好 \(\lam\)，定义
+\[
+\boxed{
+\begin{aligned}
+\mathcal J(\vtheta;\lam)
+=
+\E_{q\sim\mathcal D}
+\Bigg[
+&\E_{o\sim\pi_\vtheta(\cdot\mid q)}
+\left[\lam^\top\rtilde(q,o)\right]
+\\
+&-
+\beta\KL\left(
+\pi_\vtheta(\cdot\mid q)
+\Vert
+\pi_{\mathrm{ref}}(\cdot\mid q)
+\right)
+\Bigg].
+\end{aligned}
+}
+\]
+固定 reward calibration 定义为
+\[
+\boxed{
+\widetilde r_j(q,o)
+=
+\frac{r_j(q,o)-a_j}{b_j},
+\qquad b_j>0.
+}
+\]
+其中 \(a_j,b_j\) 从独立 calibration set 预先估计，并在训练中固定。若不需要校准，可取 \(a_j=0,b_j=1\)。
+
+PRISM 的 amortized population objective 为
+\[
+\boxed{
+\max_\phi\quad
+\overline{\mathcal J}_\rho(\phi;\lamzero)
+=
+\E_{\zz\sim p_z}
+\left[
+\mathcal J\left(
+\vtheta_\phi(\lam_\rho(\zz));
+\lam_\rho(\zz)
+\right)
+\right].
+}
+\]
+
+\section{Behavior policy 与概率比的分解}
+
+在 outer iteration \(t\) 开始时冻结
+\[
+\phold=\stopgrad(\phi_t).
+\]
+真实 anchor behavior policy 为
+\[
+\boxed{
+\mu_t(\cdot\mid q)
+=
+\pi_{\phold,\lamzero}(\cdot\mid q)
+=
+\pi_{\vtheta_{\phold}(\lamzero)}(\cdot\mid q).
+}
+\]
+共享 response 必须从 \(\mu_t\) 生成。
+
+对第 \(k\) 个局部偏好 \(\lam^{(k)}\)，旧参数下的 target-preference policy 为
+\[
+\boxed{
+\nu_{t,k}(\cdot\mid q)
+=
+\pi_{\phold,\lam^{(k)}}(\cdot\mid q).
+}
+\]
+定义 cross-preference importance ratio：
+\[
+\boxed{
+c_{q,g}^{(k)}
+=
+\frac{\nu_{t,k}(o_{q,g}\mid q)}{\mu_t(o_{q,g}\mid q)}.
+}
+\]
+它固定在旧参数 \(\phold\)，只描述 preference 变化，并应 stop-gradient。其换测度恒等式为
+\[
+\E_{o\sim\mu_t}\left[c^{(k)}(o)f(o)\right]
+=
+\E_{o\sim\nu_{t,k}}[f(o)].
+\]
+
+当前参数为 \(\phi\) 时，within-preference PPO ratio 为
+\[
+\boxed{
+r_{q,g}^{(k)}(\phi)
+=
+\frac{\pi_{\phi,\lam^{(k)}}(o_{q,g}\mid q)}
+{\pi_{\phold,\lam^{(k)}}(o_{q,g}\mid q)}.
+}
+\]
+两者乘积得到完整 target-to-behavior ratio：
+\[
+\boxed{
+\omega_{q,g}^{(k)}(\phi)
+=
+c_{q,g}^{(k)}r_{q,g}^{(k)}(\phi)
+=
+\frac{\pi_{\phi,\lam^{(k)}}(o_{q,g}\mid q)}
+{\pi_{\phold,\lamzero}(o_{q,g}\mid q)}.
+}
+\]
+
+\begin{warningbox}[最容易写错的分母]
+因为 response 实际来自 \(\pi_{\phold,\lamzero}\)，所以不能只用
+\[
+\pi_{\phi,\lam^{(k)}}/\pi_{\phold,\lam^{(k)}}
+\]
+声称完成了完整 off-policy correction。后者只是 PPO update ratio，其分母并不是真实行为策略。
+\end{warningbox}
+
+\section{Reward、advantage 与 surrogate objective}
+
+对 response \(o_{q,g}\)，定义 scalarized calibrated reward：
+\[
+\boxed{
+s_{q,g}^{(k)}
+=
+\left(\lam^{(k)}\right)^\top\rtilde(q,o_{q,g}).
+}
+\]
+推荐使用 importance-weighted leave-one-out baseline：
+\[
+\boxed{
+b_{q,-g}^{(k)}
+=
+\frac{\sum_{h\neq g}c_{q,h}^{(k)}s_{q,h}^{(k)}}
+{\sum_{h\neq g}c_{q,h}^{(k)}+\varepsilon_b}.
+}
+\]
+定义 detached advantage：
+\[
+\boxed{
+A_{q,g}^{(k)}
+=
+\stopgrad\left[
+\frac{s_{q,g}^{(k)}-b_{q,-g}^{(k)}}{\sigma_A}
+\right],
+}
+\]
+其中 \(\sigma_A>0\) 是固定 scale，可直接取 \(1\)。由于 \(b_{q,-g}^{(k)}\) 不依赖当前 response \(o_{q,g}\)，它不会改变期望 policy gradient。
+
+推荐的 preference-corrected PPO surrogate 为
+\[
+\boxed{
+\begin{aligned}
+\ell_{q,g}^{(k)}(\phi)
+=
+c_{q,g}^{(k)}\min\Big\{
+&r_{q,g}^{(k)}(\phi)A_{q,g}^{(k)},
+\\
+&\clip\bigl(r_{q,g}^{(k)}(\phi),1-\epsilon_{\mathrm{clip}},1+\epsilon_{\mathrm{clip}}\bigr)
+A_{q,g}^{(k)}
+\Big\}.
+\end{aligned}
+}
+\]
+clipping 只作用于模型更新 ratio \(r^{(k)}\)，而 cross-preference ratio \(c^{(k)}\) 由 preference radius、方差和 ESS 诊断控制。
+
+使用 behavior samples 的 sequence-level KL estimator 可写为
+\[
+\boxed{
+\begin{aligned}
+\widehat d_{q,g}^{(k)}(\phi)
+=
+\omega_{q,g}^{(k)}(\phi)
+\left[
+\log\pi_{\phi,\lam^{(k)}}(o_{q,g}\mid q)
+-
+\log\pi_{\mathrm{ref}}(o_{q,g}\mid q)
+\right].
+\end{aligned}
+}
+\]
+经验目标为
+\[
+\boxed{
+\widehat{\mathcal L}_t(\phi)
+=
+\frac1{|\mathcal B|KG}
+\sum_{q\in\mathcal B}\sum_{k=1}^K\sum_{g=1}^G
+\left[
+\ell_{q,g}^{(k)}(\phi)-\beta\widehat d_{q,g}^{(k)}(\phi)
+\right].
+}
+\]
+
+\begin{warningbox}[双重 group z-score 与主理论不一致]
+若先对每个 objective 使用当前 group 的样本均值与标准差，再对 scalarized score 做第二次 group standardization，则 reward functional 依赖整个 response group，标准差也依赖 preference，单-response importance ratio 不再是该 group functional 的完整 joint change-of-measure ratio。该实现可以保留为实践 surrogate，但不能与单-response importance-sampling 无偏性定理直接等同。
+\end{warningbox}
+
+\newpage
+\section{最终推荐伪代码}
+
+\begin{algorithmbox}[Algorithm 1: PRISM --- Preference-Guided Local Multi-Objective Post-Training]
+\small
+\begin{algorithmic}[1]
+\Require Prompt dataset \(\mathcal D\); reference policy \(\pi_{\mathrm{ref}}\); reward models \(\{r_j\}_{j=1}^m\); frozen base weights \(\vtheta_b\); PBLoRA map \(\vtheta_\phi(\lam)=h_\phi(\lam)\); anchor preference \(\lamzero\in\operatorname{int}\Delta^{m-1}\).
+\Require Tangent basis \(U\in\R^{m\times(m-1)}\), \(U^\top U=I\), \(U^\top\one=0\); centered distribution \(p_z\) with \(\E[\zz]=0\), \(\Cov(\zz)\succ0\); fixed reward calibration \(\{a_j,b_j\}_{j=1}^m\).
+\Require Outer iterations \(T\); PPO epochs \(E\); group size \(G\ge2\); sampled preferences \(K\); radius \(\rho\); learning rate \(\eta\); clipping \(\epsilon_{\mathrm{clip}}\); KL coefficient \(\beta\); fixed advantage scale \(\sigma_A\).
+\Ensure Learned map \(\lam\mapsto\pi_{\vtheta_\phi(\lam)}\).
+
+\For{\(t=1,\ldots,T\)}
+    \State Freeze old PBLoRA snapshot: \(\phold\gets\stopgrad(\phi)\).
+    \State Define behavior policy: \(\mu_t(\cdot\mid q)\gets\pi_{\vtheta_{\phold}(\lamzero)}(\cdot\mid q)\).
+    \State Sample centered or antithetic coordinates \(\{\zz^{(k)}\}_{k=1}^K\sim p_z\), preferably satisfying \(\sum_k\zz^{(k)}=0\).
+    \State Construct \(\lam^{(k)}\gets\lamzero+\rho U\zz^{(k)}\), \(k=1,\ldots,K\).
+    \State Resample the corresponding antithetic pair or reduce \(\rho\) if any \(\lam^{(k)}\notin\Delta^{m-1}\).
+    \State Sample prompt batch \(\mathcal B\sim\mathcal D\).
+
+    \Statex \textbf{Phase A: shared anchor rollout and reward evaluation}
+    \ForAll{\(q\in\mathcal B\)}
+        \State Generate \(o_{q,g}\sim\mu_t(\cdot\mid q)\), \(g=1,\ldots,G\).
+        \State Store \(\ell_{q,g}^{\mathrm{beh}}\gets\log\mu_t(o_{q,g}\mid q)\).
+        \State Evaluate \(\rr_{q,g}\gets[r_1(q,o_{q,g}),\ldots,r_m(q,o_{q,g})]^\top\).
+        \State Calibrate rewards: \(\widetilde r_{q,g,j}\gets(r_j(q,o_{q,g})-a_j)/b_j\).
+
+        \Statex \textbf{Phase B: relabel the same responses for each local preference}
+        \For{\(k=1,\ldots,K\)}
+            \State Evaluate \(\ell_{q,g}^{-,(k)}\gets\log\pi_{\vtheta_{\phold}(\lam^{(k)})}(o_{q,g}\mid q)\).
+            \State Compute detached cross-preference weight:
+            \Statex \hspace{2.3em}\(c_{q,g}^{(k)}\gets\stopgrad\!\left[\exp\bigl(\ell_{q,g}^{-,(k)}-\ell_{q,g}^{\mathrm{beh}}\bigr)\right].\)
+            \State Scalarize reward: \(s_{q,g}^{(k)}\gets(\lam^{(k)})^\top\rtilde_{q,g}\).
+        \EndFor
+
+        \Statex \textbf{Phase C: importance-weighted group-relative advantages}
+        \For{\(k=1,\ldots,K\)}
+            \For{\(g=1,\ldots,G\)}
+                \State Compute weighted leave-one-out baseline:
+                \Statex \hspace{2.3em}\(b_{q,-g}^{(k)}\gets\dfrac{\sum_{h\neq g}c_{q,h}^{(k)}s_{q,h}^{(k)}}{\sum_{h\neq g}c_{q,h}^{(k)}+\varepsilon_b}.\)
+                \State Compute detached advantage:
+                \Statex \hspace{2.3em}\(A_{q,g}^{(k)}\gets\stopgrad\!\left[\dfrac{s_{q,g}^{(k)}-b_{q,-g}^{(k)}}{\sigma_A}\right].\)
+            \EndFor
+        \EndFor
+    \EndFor
+
+    \Statex \textbf{Phase D: preference-corrected PPO/GRPO updates}
+    \For{\(e=1,\ldots,E\)}
+        \ForAll{\(q\in\mathcal B,\ k\in[K],\ g\in[G]\)}
+            \State Evaluate current log-probability:
+            \Statex \hspace{2.3em}\(\ell_{q,g}^{\phi,(k)}\gets\log\pi_{\vtheta_\phi(\lam^{(k)})}(o_{q,g}\mid q).\)
+            \State Compute PPO update ratio:
+            \Statex \hspace{2.3em}\(r_{q,g}^{(k)}(\phi)\gets\exp\bigl(\ell_{q,g}^{\phi,(k)}-\ell_{q,g}^{-,(k)}\bigr).\)
+            \State Compute total target-to-behavior ratio:
+            \Statex \hspace{2.3em}\(\omega_{q,g}^{(k)}(\phi)\gets c_{q,g}^{(k)}r_{q,g}^{(k)}(\phi).\)
+            \State Compute preference-corrected clipped surrogate:
+            \Statex \hspace{2.3em}\(\ell_{q,g}^{(k)}(\phi)\gets c_{q,g}^{(k)}\min\{r_{q,g}^{(k)}A_{q,g}^{(k)},\ \clip(r_{q,g}^{(k)},1-\epsilon_{\mathrm{clip}},1+\epsilon_{\mathrm{clip}})A_{q,g}^{(k)}\}.\)
+            \State Compute sampled target-to-reference KL term:
+            \Statex \hspace{2.3em}\(\widehat d_{q,g}^{(k)}(\phi)\gets\omega_{q,g}^{(k)}(\phi)\bigl[\ell_{q,g}^{\phi,(k)}-\log\pi_{\mathrm{ref}}(o_{q,g}\mid q)\bigr].\)
+        \EndFor
+        \State Form empirical objective:
+        \Statex \hspace{2.3em}\(\widehat{\mathcal L}_t(\phi)\gets\dfrac1{|\mathcal B|KG}\sum_{q,k,g}[\ell_{q,g}^{(k)}(\phi)-\beta\widehat d_{q,g}^{(k)}(\phi)].\)
+        \State Update shared PBLoRA parameters: \(\phi\gets\phi+\eta\nabla_\phi\widehat{\mathcal L}_t(\phi)\).
+    \EndFor
+
+    \Statex \textbf{Phase E: rollout-reuse diagnostics}
+    \For{\(k=1,\ldots,K\)}
+        \State Estimate \(\widehat V_k\gets\frac1{|\mathcal B|G}\sum_{q,g}(c_{q,g}^{(k)}-1)^2\).
+        \State Estimate \(\widehat{\ESS}_k\gets(\sum_{q,g}c_{q,g}^{(k)})^2/\sum_{q,g}(c_{q,g}^{(k)})^2\).
+    \EndFor
+    \State Reduce \(\rho\), reject unsafe preferences, or refresh rollout if the variance/ESS criterion is violated.
+\EndFor
+\State \Return \(\lam\mapsto\pi_{\vtheta_\phi(\lam)}\).
+\end{algorithmic}
+\end{algorithmbox}
+
+\section{Sequence-level 理论与 token-level 实现}
+
+对自回归 response \(o=(y_1,\ldots,y_L)\)，严格 sequence probability 为
+\[
+\pi(o\mid q,\lam)
+=
+\prod_{\tau=1}^{L}\pi(y_\tau\mid q,y_{<\tau},\lam).
+\]
+sequence-level cross-preference ratio 为
+\[
+\boxed{
+c^{(k)}
+=
+\prod_{\tau=1}^{L}
+\frac{\pi_{\phold,\lam^{(k)}}(y_\tau\mid q,y_{<\tau})}
+{\pi_{\phold,\lamzero}(y_\tau\mid q,y_{<\tau})}.
+}
+\]
+数值实现应在 log-space 中累加：
+\[
+\log c^{(k)}
+=
+\sum_{\tau=1}^{L}
+\left[
+\log\pi_{\phold,\lam^{(k)}}(y_\tau\mid h_\tau)
+-
+\log\pi_{\phold,\lamzero}(y_\tau\mid h_\tau)
+\right].
+\]
+若代码使用 token-level PPO/per-decision ratio，应在论文中称其为 token-wise per-decision surrogate，而不是宣称它与 sequence-level change-of-measure theorem 完全相同。
+
+\section{与局部偏好响应理论的对应}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\bfseries}p{0.28\textwidth}X}
+\toprule
+理论对象 & 伪代码中的实现\\
+\midrule
+局部坐标 \(\zz\) & centered/antithetic perturbation sampling\\
+切空间基 \(U\) & \(U^\top\one=0\)，保证一阶可行扰动\\
+\(\lam=\lamzero+\rho U\zz\) & 无逐样本 projection 的局部偏好构造\\
+Preference-to-weight map & \(\vtheta_\phi(\lam)=h_\phi(\lam)\)\\
+第 \(k\) 个 preference slice & \(\pi_{\vtheta_\phi(\lam^{(k)})}\)\\
+共享 rollout 换测度 & \(c_{q,g}^{(k)}\)\\
+模型参数更新 ratio & \(r_{q,g}^{(k)}(\phi)\)\\
+完整 target/behavior ratio & \(\omega_{q,g}^{(k)}=c_{q,g}^{(k)}r_{q,g}^{(k)}\)\\
+偏好线性 reward signal & \(s_{q,g}^{(k)}=(\lam^{(k)})^\top\rtilde_{q,g}\)\\
+不改变期望梯度的 baseline & importance-weighted leave-one-out baseline\\
+Reference regularization & 每个 \((q,k)\) 分支的 target-to-reference KL\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+在旧参数 \(\phi=\phold\) 处，\(r^{(k)}(\phold)=1\)。若 clipping 在局部不激活，则
+\[
+\begin{aligned}
+&\E_{o\sim\mu_t}
+\left[
+c^{(k)}(o)
+\nabla_\phi\log\pi_{\phold,\lam^{(k)}}(o\mid q)
+A^{(k)}(o)
+\right]
+\\
+&\qquad=
+\E_{o\sim\nu_{t,k}}
+\left[
+\nabla_\phi\log\pi_{\phold,\lam^{(k)}}(o\mid q)
+A^{(k)}(o)
+\right].
+\end{aligned}
+\]
+因此每个 \(k\) 分支估计的是其自身 preference slice 的策略梯度；对 \(k\) 平均，是 amortized local objective 的 Monte Carlo gradient estimator，而不是把所有 advantage 更新到同一个无条件策略上。
+
+\section{当前伪代码与推荐版本的对照}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.22\textwidth}>{\raggedright\arraybackslash}p{0.34\textwidth}>{\raggedright\arraybackslash}p{0.36\textwidth}}
+\toprule
+项目 & 当前写法的问题 & 推荐写法\\
+\midrule
+\endfirsthead
+\toprule
+项目 & 当前写法的问题 & 推荐写法\\
+\midrule
+\endhead
+训练参数 & 同一个 \(\theta\) 同时表示共享参数和 preference-specific policy & 使用共享 \(\phi\)，有效权重写成 \(\vtheta_\phi(\lam)\)\\
+Policy branch & \(\mathcal L_{\mathrm{clip}}\) 未显式传入 \(\lam^{(k)}\) & 每个 advantage 更新 \(\pi_{\vtheta_\phi(\lam^{(k)})}\)\\
+Behavior policy & 只写 \(\pi_{\mathrm{old}}\)，分母含义不明确 & 明确定义 \(\mu_t=\pi_{\vtheta_{\phold}(\lamzero)}\)\\
+Cross-preference ratio & 没有显式出现 & \(c^{(k)}=\pi_{\phold,\lam^{(k)}}/\pi_{\phold,\lamzero}\)\\
+PPO ratio & 容易把旧 target branch 误当 behavior & \(r^{(k)}=\pi_{\phi,\lam^{(k)}}/\pi_{\phold,\lam^{(k)}}\)\\
+总 ratio & 未说明 & \(c^{(k)}r^{(k)}=\pi_{\phi,\lam^{(k)}}/\pi_{\phold,\lamzero}\)\\
+Preference sampling & projection 可能破坏中心性与局部结构 & \(\lam^{(k)}=\lamzero+\rho U\zz^{(k)}\)，配合 rejection/shrink\\
+Reward normalization & 当前 group mean/std 使目标随 group 随机改变 & 固定 \(\widetilde r_j=(r_j-a_j)/b_j\)\\
+Advantage & 第二次 preference-dependent group std 破坏线性响应 & importance-weighted leave-one-out baseline\\
+KL & 未对 \(k\) 条件化和平均 & 使用 \(\KL(\pi_{\vtheta_\phi(\lam^{(k)})}\Vert\pi_{\mathrm{ref}})\)\\
+输出 & 只返回一个 \(\pi_\theta\) & 返回整个映射 \(\lam\mapsto\pi_{\vtheta_\phi(\lam)}\)\\
+\bottomrule
+\end{longtable}
+
+\section{可保留的实践变体与其理论代价}
+
+\subsection{保留标准 GRPO z-score}
+实践中可保留
+\[
+A_g^{(k)}
+=
+\frac{s_g^{(k)}-\overline s^{(k)}}{\widehat\sigma^{(k)}+\epsilon},
+\]
+但应明确写成
+\[
+\widehat g_{\mathrm{GRPO}}
+=
+\nabla_\phi\overline{\mathcal J}_\rho
++b_{\mathrm{norm}}+\xi,
+\]
+其中 \(b_{\mathrm{norm}}\) 是 normalization bias，\(\xi\) 是随机估计误差；不再宣称它是 population gradient 的严格无偏估计。
+
+\subsection{Clipping cross-preference ratio}
+若为稳定性使用 \(\widetilde c=\clip(c,c_{\min},c_{\max})\)，则产生偏差
+\[
+b_c=\E_\mu[(\widetilde c-c)f],
+\]
+可用
+\[
+\norm{b_c}
+\le
+\sqrt{\E_\mu[(\widetilde c-c)^2]\,\E_\mu[\norm{f}^2]}
+\]
+控制。主理论版本更推荐通过 \(\rho\)、\(\widehat V_k\) 和 \(\widehat{\ESS}_k\) 控制方差，而不是直接 clipping \(c\)。
+
+\subsection{严格 anchor 与可修正 anchor}
+严格保持 anchor 时，令 correction branch 为零；允许修正 empirical anchor 时，保留 correction branch，并将映射解释为
+\[
+\boxed{
+\vtheta_\phi(\lam)
+=
+\underbrace{\vtheta_b+\Delta\vtheta_{\mathrm{corr}}}_{\text{corrected anchor}}
++
+\underbrace{\Delta\vtheta_{\mathrm{pref}}(\lam-\lamzero)}_{\text{local preference response}}.
+}
+\]
+
+\section{推荐写入论文的简洁描述}
+
+\begin{resultbox}[英文表述]
+PRISM parameterizes a local preference-to-policy map
+\[
+\boldsymbol{\lambda}
+\mapsto
+\boldsymbol{\vartheta}_{\phi}(\boldsymbol{\lambda})
+\mapsto
+\pi_{\boldsymbol{\vartheta}_{\phi}(\boldsymbol{\lambda})}
+\]
+using preference-aware bilinear low-rank adapters. At each iteration, responses are sampled once from the old anchor-preference policy. For every nearby preference, PRISM first applies a cross-preference importance ratio under the fixed old model and subsequently applies a within-preference PPO ratio for updating the shared PBLoRA parameters. Their product equals the likelihood ratio between the current target-preference policy and the actual behavior policy. Consequently, a single anchor rollout group provides importance-corrected policy-gradient signals for multiple nearby preference-conditioned policy branches, while PPO clipping controls only the model-update ratio.
+\end{resultbox}
+
+\begin{resultbox}[中文表述]
+PRISM 使用 preference-aware bilinear low-rank adapters 参数化局部 preference-to-policy map。每轮训练只从旧模型的 anchor-preference policy 生成一次 response group。对每个邻近偏好，算法先在固定旧模型下用 cross-preference importance ratio 完成从 anchor preference 到目标 preference 的换测度，再使用 within-preference PPO ratio 更新共享 PBLoRA 参数。两个 ratio 的乘积等于当前目标偏好策略相对于真实行为策略的概率比。因此，同一组 anchor rollout 可以为多个邻近 preference-conditioned policy branches 提供经过 importance correction 的策略梯度信号，而 PPO clipping 只负责约束模型参数更新。
+\end{resultbox}
+
+\section{符号速查表}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.25\textwidth}>{\raggedright\arraybackslash}p{0.66\textwidth}}
+\toprule
+符号 & 含义\\
+\midrule
+\endfirsthead
+\toprule
+符号 & 含义\\
+\midrule
+\endhead
+\(\lamzero\) & anchor preference\\
+\(U\) & simplex tangent space 正交基，\(U^\top U=I\)，\(U^\top\one=0\)\\
+\(\zz\) & 局部 preference coordinate\\
+\(\rho\) & preference neighborhood radius\\
+\(\phi\) & 共享可训练 PBLoRA 参数\\
+\(\vtheta_b\) & 冻结的 base/anchor model weights\\
+\(\vtheta_\phi(\lam)\) & PBLoRA 在偏好 \(\lam\) 下生成的有效模型权重\\
+\(\pi_{\phi,\lam}\) & \(\pi_{\vtheta_\phi(\lam)}\) 的简写\\
+\(\phold\) & outer iteration 开始时冻结的 PBLoRA 快照\\
+\(\mu_t\) & 真实行为策略 \(\pi_{\phold,\lamzero}\)\\
+\(\nu_{t,k}\) & 旧参数下目标偏好策略 \(\pi_{\phold,\lam^{(k)}}\)\\
+\(c^{(k)}\) & cross-preference ratio \(\nu_{t,k}/\mu_t\)\\
+\(r^{(k)}(\phi)\) & within-preference PPO ratio \(\pi_{\phi,\lam^{(k)}}/\nu_{t,k}\)\\
+\(\omega^{(k)}(\phi)\) & total ratio \(c^{(k)}r^{(k)}(\phi)\)\\
+\(s_{q,g}^{(k)}\) & 偏好 \(\lam^{(k)}\) 下的 scalarized calibrated reward\\
+\(b_{q,-g}^{(k)}\) & importance-weighted leave-one-out baseline\\
+\(A_{q,g}^{(k)}\) & detached group-relative advantage\\
+\(\epsilon_{\mathrm{clip}}\) & PPO update-ratio clipping coefficient\\
+\(\beta\) & reference-policy KL coefficient\\
+\bottomrule
+\end{longtable}
+
+\section{结论}
+
+\begin{resultbox}[最终推荐]
+PRISM 的伪代码应明确实现
+\[
+\boxed{
+\begin{aligned}
+&\text{shared rollout from }\pi_{\vtheta_{\phold}(\lamzero)}
+\\
+&\xrightarrow{\ c^{(k)}=\pi_{\vtheta_{\phold}(\lam^{(k)})}/\pi_{\vtheta_{\phold}(\lamzero)}\ }
+\text{target-preference old-policy expectation}
+\\
+&\xrightarrow{\ r^{(k)}(\phi)=\pi_{\vtheta_\phi(\lam^{(k)})}/\pi_{\vtheta_{\phold}(\lam^{(k)})}\ }
+\text{preference-specific PPO update}.
+\end{aligned}
+}
+\]
+PBLoRA 应形式化为
+\[
+\boxed{
+\lam\mapsto\vtheta_\phi(\lam)
+=
+\vtheta_b
++
+\Delta\vtheta_{\mathrm{corr}}
++
+\Delta\vtheta_{\mathrm{pref}}(\lam-\lamzero).
+}
+\]
+算法最终返回的不是单一 checkpoint，而是整个局部 policy family
+\[
+\boxed{\lam\mapsto\pi_{\vtheta_\phi(\lam)}.}
+\]
+\end{resultbox}
+
+\begin{thebibliography}{9}
+\bibitem{parm}
+Baijiong Lin, Weisen Jiang, Yuancheng Xu, Hao Chen, and Ying-Cong Chen.
+\newblock \emph{PARM: Multi-Objective Test-Time Alignment via Preference-Aware Autoregressive Reward Model}.
+\newblock arXiv:2505.06274, 2025.
+
+\bibitem{ppo}
+John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov.
+\newblock Proximal Policy Optimization Algorithms.
+\newblock arXiv:1707.06347, 2017.
+\end{thebibliography}
+
+\end{document}
